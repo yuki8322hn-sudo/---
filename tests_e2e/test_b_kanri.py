@@ -9,6 +9,7 @@ def test_anshou_machigai(app):
     app.not_see("管理メニュー")
     for d in "0000":
         app.press(d)
+    app.press("OK")
     app.see("管理メニュー")
     app.see("メールは試験モード")
 
@@ -70,3 +71,58 @@ def test_b7_rireki_to_csv(app):
     assert len(csv_files) == 1
     text = csv_files[0].read_bytes().decode("utf-8-sig")
     assert "たろう" in text
+
+
+# ---------- 12/05 コードレビューで直したところ ----------
+
+def test_6keta_no_anshou(app):
+    """暗証番号を6けた（123456）に変えても、暗証番号の画面から入れる（前は4けた目で答え合わせをしていて入れなかった）。"""
+    from nyutai import pin
+    con = app.db()
+    pin.set_pin(con, "123456")
+    con.commit()
+    con.close()
+    app.pin("1234")
+    app.see("ばんごうが ちがいます")
+    for d in "123456":
+        app.press(d)
+    app.press("OK")
+    app.see("管理メニュー")
+    app.not_see("0000 のままです")  # もう 0000 ではないので、変えてくださいの文は出ない
+
+
+def test_moto_no_kakushi_komando_wa_kikanai(app):
+    """前の隠しコマンド（000 →［けす］を3回）では、もう 0000 に戻らない。"""
+    from nyutai import pin
+    con = app.db()
+    pin.set_pin(con, "2580")
+    con.commit()
+    con.close()
+    app.page.get_by_label("管理", exact=True).first.click()
+    app.see("暗証番号を いれて")
+    app.page.wait_for_timeout(800)
+    for _ in range(3):
+        for d in "000":
+            app.press(d)
+        app.press("けす")
+    app.not_see("0000 に もどしました")
+    con = app.db()
+    assert pin.check(con, "2580") and not pin.check(con, "0000")
+    con.close()
+
+
+def test_modoshi_bangou(app):
+    """暗証番号を忘れた → 設定にある もどし番号（8けた）を入れて［OK］→ 0000 に戻り、0000 で入れる。"""
+    from nyutai import pin
+    con = app.db()
+    pin.set_pin(con, "2580")
+    code = pin.recovery_code(con)
+    con.commit()
+    con.close()
+    app.pin(code)
+    app.see("0000 に もどしました")
+    for d in "0000":
+        app.press(d)
+    app.press("OK")
+    app.see("管理メニュー")
+    app.see("0000 のままです")  # すぐ変えるように知らせる

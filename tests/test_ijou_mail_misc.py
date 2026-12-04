@@ -210,3 +210,29 @@ def test_today_notice_counts_failed_and_pending(con):
     reception.scan(con, "1001", FRI.replace(minute=30))  # 退室（まだ送っていない）
     n1 = today._notice(con, r.attendance_id)
     assert (n1.sent, n1.failed, n1.pending) == (1, 1, 0) and "だめ" in n1.errors[0]
+
+
+# ---------- 暗証番号：もどし番号（12/05 コードレビューで、隠しコマンドのかわりに入れた） ----------
+
+def test_recovery_code_is_8_digits_and_kept(con):
+    """もどし番号は8けたの数字。一度作ったら、毎回同じ番号（紙に書いておけるように）。"""
+    code = pin.recovery_code(con)
+    assert len(code) == 8 and code.isdecimal()
+    assert pin.recovery_code(con) == code
+
+
+def test_recovery_resets_to_0000(con):
+    """正しい もどし番号 → 暗証番号が 0000 に戻る。"""
+    pin.set_pin(con, "2580")
+    assert not pin.is_initial(con)
+    assert pin.try_recover(con, pin.recovery_code(con))
+    assert pin.is_initial(con)
+
+
+@pytest.mark.parametrize("bad", ["", "0000", "000", "1234567", "123456789", "abcdefgh", "１２３４５６７８"])
+def test_recovery_wrong_code(con, bad):
+    """まちがった もどし番号・けた数ちがい・英字・全角 → 戻らない（暗証番号はそのまま）。"""
+    pin.set_pin(con, "2580")
+    pin.recovery_code(con)
+    assert not pin.try_recover(con, bad)
+    assert pin.check(con, "2580")

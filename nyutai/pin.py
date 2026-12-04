@@ -2,7 +2,10 @@
 
 - 番号そのものは残さず、ハッシュ（PBKDF2）にして settings に持つ。
 - はじめは 0000。
-- 忘れたときの隠しコマンド（案）：暗証番号の画面で「000」まで入れて［けす］を押す、を3回続けると 0000 に戻る。
+- 忘れたとき（12/05 コードレビューで変更）：前の「000 →［けす］3回」の隠しコマンドは、生徒が知ると
+  だれでも管理画面に入れてしまうのでやめた。かわりに **8けたの「もどし番号」** を使う。
+  もどし番号は設定（B8）にだけ出るので、ぶんたたさんが紙に書いて、iPad とは別の所にしまっておく。
+  暗証番号の画面で、もどし番号（8けた）を入れて［OK］→ 暗証番号が 0000 に戻る。
 - 5回続けてまちがえたら1分入れない（画面の側で数える）。
 """
 
@@ -16,8 +19,8 @@ import sqlite3
 from . import db
 
 INITIAL_PIN = "0000"
-RESET_SEQUENCE = "000"
-RESET_TIMES = 3
+PIN_LENGTHS = (4, 5, 6)
+RECOVERY_LENGTH = 8
 
 
 def _hash(pin: str, salt: str) -> str:
@@ -43,3 +46,27 @@ def check(con: sqlite3.Connection, pin: str) -> bool:
 
 def reset(con: sqlite3.Connection) -> None:
     set_pin(con, INITIAL_PIN)
+
+
+def is_initial(con: sqlite3.Connection) -> bool:
+    """暗証番号が、はじめの 0000 のままか（管理メニューで「変えてください」と出すため）。"""
+    return check(con, INITIAL_PIN)
+
+
+def recovery_code(con: sqlite3.Connection) -> str:
+    """8けたの もどし番号。まだなければ作る（だれにも当てられないように、ばらばらの数字）。"""
+    code = db.get_setting(con, "pin_recovery_code")
+    if not code:
+        code = "".join(secrets.choice("0123456789") for _ in range(RECOVERY_LENGTH))
+        db.set_setting(con, "pin_recovery_code", code)
+    return code
+
+
+def try_recover(con: sqlite3.Connection, code: str) -> bool:
+    """もどし番号が合っていたら、暗証番号を 0000 に戻して True。"""
+    if len(code) != RECOVERY_LENGTH or not (code.isascii() and code.isdecimal()):
+        return False
+    if hmac.compare_digest(code, recovery_code(con)):
+        reset(con)
+        return True
+    return False

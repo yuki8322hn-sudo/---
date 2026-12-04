@@ -52,7 +52,7 @@ def server(tmp_path):
     data = tmp_path / "data"
     data.mkdir()
     port = free_port()
-    env = {**os.environ, "NYUTAI_DATA_DIR": str(data), "FLET_FORCE_WEB_SERVER": "true",
+    env = {**os.environ, "NYUTAI_DATA_DIR": str(data), "NYUTAI_ADMIN_TIMEOUT": os.getenv("NYUTAI_ADMIN_TIMEOUT", "300"), "FLET_FORCE_WEB_SERVER": "true",
            "FLET_SERVER_PORT": str(port), "FLET_SERVER_IP": "127.0.0.1"}
     subprocess.run([sys.executable, "tools/seed.py"], cwd=APP_DIR, env=env, check=True, capture_output=True)
     # テストを動かす日・時刻で結果が変わらないように、ふだんは「今日は授業の日ではない」にしておく（12/04）
@@ -158,11 +158,12 @@ class App:
         """受付の歯車 → 暗証番号を入れる。"""
         # 歯車のボタンは、いまの Flet だと「button」の役がつかず、名前（管理）だけが別につく → 名前で探す（12/04）
         self.page.get_by_label("管理", exact=True).first.click()
-        self.see("暗証番号を いれてください")
+        self.see("暗証番号を いれて")
         self.page.wait_for_timeout(800)  # 画面が切りかわった直後の押しは取りこぼすことがある（12/04）
         for d in code:
             self.press(d)
             self.page.wait_for_timeout(150)
+        self.press("OK")  # 12/05 から、番号を入れたら［OK］で答え合わせ（4〜6けたの番号に対応）
 
     def admin(self, menu=None):
         """暗証番号 0000 で管理メニューへ。menu を渡したら、そのボタンも押す。"""

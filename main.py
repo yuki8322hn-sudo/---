@@ -4,7 +4,7 @@
 - 受付 A1〜A3：SQLite に記録（nyutai/reception.py）→ 入室・退室の自動判定 → 1分以内の2回目は記録しない
   → 通知メールを画面とは別に送る（nyutai/mailer.py。最初は outbox＝ファイルに書くだけ）。
 - アプリを開いたとき：1日の締め（退室なし）とバックアップ（7日分）。
-- 暗証番号 B1：本物（はじめは 0000。「000」→［けす］を3回で 0000 に戻る）。
+- 暗証番号 B1：本物（はじめは 0000。4〜6けた＋［OK］。忘れたら設定 B8 の もどし番号8けた＋［OK］で 0000 に戻る）。
 - B2 のお知らせ、B3 今日の状況（today.py）、B4・B5 生徒と送り先（students.py）、B8 設定（settings.py）は本物。
   B6 QRカード（cards.py）も本物。B7 履歴はまだモック。
 - 生徒・送り先は B5 で登録する（見本データは tools/seed.py でも入れられる）。
@@ -13,6 +13,7 @@
 """
 
 import asyncio
+import os
 import threading
 import time
 from datetime import datetime
@@ -46,7 +47,7 @@ def send_in_background():
             SEND_LOCK.release()
     threading.Thread(target=work, daemon=True).start()
 YOUBI = "月火水木金土日"
-ADMIN_TIMEOUT = 5 * 60  # 管理画面を5分さわらなかったら受付にもどる
+ADMIN_TIMEOUT = int(os.getenv("NYUTAI_ADMIN_TIMEOUT", 5 * 60))  # 管理画面を5分さわらなかったら受付にもどる（テストでは短くする）
 
 BLUE = "#1E6FD9"
 ORANGE = "#F08C00"
@@ -89,7 +90,7 @@ def main(page: ft.Page):
     page.bgcolor = "#F7F7FA"
 
     state = {"screen": "A1", "inside": set(), "last_touch": time.time(), "token": 0, "pin": "", "miss": 0,
-             "locked_until": 0.0, "reset_count": 0, "last_retry": time.time()}
+             "locked_until": 0.0, "last_retry": time.time()}
 
     # ---------- 共通の部品 ----------
     def note(msg="モックなので まだ動きません"):
@@ -144,12 +145,22 @@ def main(page: ft.Page):
             state["after_cam"] = (name, kw)
             return
         state["after_cam"] = None
+        if name == "A1":
+            close_dialogs()
         state["screen"] = name
         state["last_touch"] = time.time()
         state["token"] += 1
         page.controls.clear()
         page.controls.append(SCREENS[name](**kw))
         page.update()
+
+    def close_dialogs():
+        """開いている確認の窓をすべて閉じる。受付に戻るときに呼ぶ（12/05 コードレビュー）。
+        閉じないと、5分で受付に戻ったあとも「退室にしますか？」などの窓が受付の上に残り、
+        生徒が暗証番号なしで押せてしまう。"""
+        while page.pop_dialog() is not None:
+            pass
+        state["dialog"] = False
 
     def touch(e=None):
         state["last_touch"] = time.time()
@@ -351,65 +362,76 @@ def main(page: ft.Page):
 
     # ---------- ぶんたたさんが使う画面 ----------
     def scr_b1():
+        """暗証番号（4〜6けた）を入れて［OK］。忘れたときは もどし番号（8けた）を入れて［OK］（nyutai/pin.py）。
+        12/05 コードレビューで直した：前は4けた目で答え合わせをしていて5〜6けたの番号では入れなかった。
+        隠しコマンド（000 →［けす］3回）は、生徒が知ると入れてしまうのでやめた。"""
         state["pin"] = ""
         dots = ft.Text("", size=36)
         msg = ft.Text("", color=ft.Colors.RED_700, size=16)
 
         def refresh():
-            dots.value = "●" * len(state["pin"]) + "○" * max(0, 4 - len(state["pin"]))
+            n = len(state["pin"])
+            dots.value = "●" * n + "○" * max(0, 4 - n)
             page.update()
+
+        def locked():
+            if time.time() < state["locked_until"]:
+                msg.value = "1分たってから、もう一度入れてください"
+                refresh()
+                return True
+            return False
 
         def press(d):
             def h(e):
                 touch()
-                if time.time() < state["locked_until"]:
-                    msg.value = "1分たってから、もう一度入れてください"
-                    refresh()
+                if locked():
                     return
-                if d != "0" or state["pin"].strip("0"):
-                    state["reset_count"] = 0  # 隠しコマンドは「000」→［けす］の3回つづきだけ
-                state["pin"] += d
-                if len(state["pin"]) == 4:
-                    if pin.check(CON, state["pin"]):
-                        state["miss"] = 0
-                        go("B2")
-                        return
-                    state["miss"] += 1
-                    state["pin"] = ""
-                    msg.value = "ばんごうが ちがいます"
-                    if state["miss"] >= 5:
-                        state["miss"] = 0
-                        state["locked_until"] = time.time() + 60
-                        msg.value = "5回まちがえたので、1分まってね"
+                if len(state["pin"]) < pin.RECOVERY_LENGTH:
+                    state["pin"] += d
                 refresh()
             return h
 
-        def erase(e):
-            # 隠しコマンド：「000」まで入れて［けす］を3回続けると 0000 に戻る
-            if state["pin"] == pin.RESET_SEQUENCE:
-                state["reset_count"] += 1
-                state["pin"] = ""
-                if state["reset_count"] >= pin.RESET_TIMES:
-                    pin.reset(CON)
-                    state["reset_count"] = 0
-                    msg.value = "暗証番号を 0000 に もどしました"
-                refresh()
+        def miss():
+            state["miss"] += 1
+            msg.value = "ばんごうが ちがいます"
+            if state["miss"] >= 5:
+                state["miss"] = 0
+                state["locked_until"] = time.time() + 60
+                msg.value = "5回まちがえたので、1分まってね"
+
+        def ok(e):
+            touch()
+            if locked():
                 return
+            code, state["pin"] = state["pin"], ""
+            if len(code) in pin.PIN_LENGTHS and pin.check(CON, code):
+                state["miss"] = 0
+                go("B2")
+                return
+            if len(code) == pin.RECOVERY_LENGTH and pin.try_recover(CON, code):
+                state["miss"] = 0
+                msg.value = "暗証番号を 0000 に もどしました。入ったら すぐ変えてください"
+            else:
+                miss()
+            refresh()
+
+        def erase(e):
+            touch()
             state["pin"] = state["pin"][:-1]
             refresh()
 
-        def key(label, on_click, color=None):
-            return ft.Button(label, on_click=on_click, width=120, height=72, bgcolor=color,
+        def key(label, on_click, color=None, text_color=None):
+            return ft.Button(label, on_click=on_click, width=120, height=72, bgcolor=color, color=text_color,
                              style=ft.ButtonStyle(text_style=ft.TextStyle(size=26 if len(label) == 1 else 18)))
 
         rows = [[str(n) for n in r] for r in ((1, 2, 3), (4, 5, 6), (7, 8, 9))]
         pad = [ft.Row([key(d, press(d)) for d in r], alignment=ft.MainAxisAlignment.CENTER) for r in rows]
-        pad.append(ft.Row([key("けす", erase), key("0", press("0")), key("もどる", lambda e: go("A1"))],
+        pad.append(ft.Row([key("けす", erase), key("0", press("0")), key("OK", ok, BLUE, ft.Colors.WHITE)],
                           alignment=ft.MainAxisAlignment.CENTER))
         dots.value = "○" * 4
         return ft.Column([
             header("暗証番号", "A1"),
-            ft.Container(ft.Column([ft.Text("暗証番号を いれてください（はじめは 0000）", size=18), dots, msg] + pad,
+            ft.Container(ft.Column([ft.Text("暗証番号を いれて［OK］を おしてください", size=18), dots, msg] + pad,
                                    horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10),
                          expand=True, alignment=ft.Alignment.CENTER),
         ], expand=True)
@@ -419,7 +441,9 @@ def main(page: ft.Page):
         waiting = CON.execute("SELECT COUNT(*) FROM notifications WHERE status = 'pending'").fetchone()[0]
         no_exit = CON.execute("SELECT COUNT(*) FROM attendances WHERE no_exit = 1 AND canceled_at IS NULL").fetchone()[0]
         mode = db.get_setting(CON, "mail_mode")
-        return [
+        first = [ft.Text("暗証番号が はじめの 0000 のままです。設定の ④ で変えてください", color=ft.Colors.RED_700,
+                         weight=ft.FontWeight.BOLD)] if pin.is_initial(CON) else []
+        return first + [
             ft.Text(f"送れなかった通知：{failed}件　送る前の通知：{waiting}件",
                     color=ft.Colors.RED_700 if failed else None),
             ft.Text(f"退室なし：{no_exit}件"),
@@ -457,6 +481,7 @@ def main(page: ft.Page):
             close()
             on_ok()
 
+        touch()  # 窓を開いたのも「さわった」に数える
         state["dialog"] = True
         page.show_dialog(ft.AlertDialog(
             modal=True, title=ft.Text(title), content=ft.Text(text, size=16),
@@ -909,6 +934,7 @@ def main(page: ft.Page):
             go("B8")
             note(msg or "保存しました")
 
+        touch()  # 窓を開いたのも「さわった」に数える
         state["dialog"] = True
         page.show_dialog(ft.AlertDialog(
             modal=True, title=ft.Text(title),
@@ -1022,6 +1048,9 @@ def main(page: ft.Page):
                 ]),
                 section("④ 暗証番号", [
                     ft.Row([cur, new1, new2], wrap=True),
+                    ft.Text(f"忘れたときの もどし番号：{pin.recovery_code(CON)}（8けた）", size=16, weight=ft.FontWeight.BOLD),
+                    ft.Text("紙に書いて、iPad とは別の所にしまってください。暗証番号の画面で この8けたを入れて［OK］を押すと、"
+                            "暗証番号が 0000 に戻ります。生徒には見せないでください", size=13, color=GREY),
                     save_button("暗証番号を変える", lambda: settings.change_pin(CON, cur.value, new1.value, new2.value),
                                 "暗証番号を変えました"),
                 ]),
