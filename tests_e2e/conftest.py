@@ -27,13 +27,16 @@ expect.set_options(timeout=10_000)  # Flutter の画面は描くのに少し時�
 # ---------- ブラウザの設定（pytest-playwright の設定を上書き） ----------
 @pytest.fixture(scope="session")
 def browser_type_launch_args(browser_type_launch_args):
-    return {**browser_type_launch_args, "channel": "chrome"}
+    # 受付はカメラを使う。カメラのない環境だと画面の読み上げ情報がこわれるので、Chrome の「にせのカメラ」を入れておく（12/04）
+    return {**browser_type_launch_args, "channel": "chrome",
+            "args": ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]}
 
 
 @pytest.fixture(scope="session")
 def browser_context_args(browser_context_args):
     # 10インチのタブレット（横向き）と同じ大きさ
-    return {**browser_context_args, "viewport": {"width": 1280, "height": 800}, "locale": "ja-JP"}
+    return {**browser_context_args, "viewport": {"width": 1280, "height": 800}, "locale": "ja-JP",
+            "permissions": ["camera"]}
 
 
 # ---------- アプリの起動 ----------
@@ -52,6 +55,13 @@ def server(tmp_path):
     env = {**os.environ, "NYUTAI_DATA_DIR": str(data), "FLET_FORCE_WEB_SERVER": "true",
            "FLET_SERVER_PORT": str(port), "FLET_SERVER_IP": "127.0.0.1"}
     subprocess.run([sys.executable, "tools/seed.py"], cwd=APP_DIR, env=env, check=True, capture_output=True)
+    # テストを動かす日・時刻で結果が変わらないように、ふだんは「今日は授業の日ではない」にしておく（12/04）
+    # （授業の日の夜に動かすと、カードを読んだだけで「入室なしの退室」になってしまうため）
+    # 時刻が大事なシナリオは test_c_scenario.py の class_today() で、授業の時刻をいまに合わせる
+    con = sqlite3.connect(data / "nyutaishitsu.sqlite3")
+    with con:
+        con.execute("UPDATE courses SET weekday = ?", ((datetime.now().weekday() + 3) % 7,))
+    con.close()
     log = open(tmp_path / "app.log", "w")
     proc = subprocess.Popen([sys.executable, "main.py"], cwd=APP_DIR, env=env, stdout=log, stderr=subprocess.STDOUT)
     url = f"http://127.0.0.1:{port}"
@@ -118,7 +128,14 @@ class App:
     # さわる
     def press(self, name, exact=True):
         """ボタンを押す（ボタンの文字で探す）。"""
-        self.page.get_by_role("button", name=name, exact=exact).first.click()
+        # Flet 1.0 のブラウザ版では、ボタンの「読み上げ用の箱」を click() しても押せないことがある
+        # → 画面のその位置を本物のマウスで押す（12/04）
+        b = self.page.get_by_role("button", name=name, exact=exact).first
+        expect(b).to_be_visible()
+        b.scroll_into_view_if_needed()
+        self.page.wait_for_timeout(400)  # 画面が切りかわった直後の押しは取りこぼすことがある
+        box = b.bounding_box()
+        self.page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
 
     def fill(self, label, value):
         """入力欄（欄の名前で探す）に文字を入れる。"""
@@ -139,10 +156,13 @@ class App:
 
     def pin(self, code="0000"):
         """受付の歯車 → 暗証番号を入れる。"""
-        self.page.get_by_role("button", name="管理").click()
+        # 歯車のボタンは、いまの Flet だと「button」の役がつかず、名前（管理）だけが別につく → 名前で探す（12/04）
+        self.page.get_by_label("管理", exact=True).first.click()
         self.see("暗証番号を いれてください")
+        self.page.wait_for_timeout(800)  # 画面が切りかわった直後の押しは取りこぼすことがある（12/04）
         for d in code:
             self.press(d)
+            self.page.wait_for_timeout(150)
 
     def admin(self, menu=None):
         """暗証番号 0000 で管理メニューへ。menu を渡したら、そのボタンも押す。"""

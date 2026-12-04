@@ -10,6 +10,7 @@ C = [Contact(None, "母", "mama@example.com")]
 
 
 def test_new_student_gets_next_number(con):
+    """新しい生徒の番号は、コースの頭の数字＋次の番号（1004 など）になる。"""
     sid = students.save(con, None, name="はなこ", course_id=1, contacts_=C)
     assert sid == 1010  # conftest に 1001 と 1009 がいる → 1010
     with con:
@@ -31,6 +32,7 @@ def test_new_student_gets_next_number(con):
     ({"memo": "あ" * 201}, "200文字"),
 ])
 def test_errors_save_nothing(con, kw, msg):
+    """名前が空・長すぎる・送り先がおかしいなど → ことわって、何も保存しない。"""
     before = con.execute("SELECT COUNT(*) FROM students").fetchone()[0]
     args = {"name": "はなこ", "course_id": 1, "contacts_": C, **kw}
     with pytest.raises(SettingError, match=msg):
@@ -39,6 +41,7 @@ def test_errors_save_nothing(con, kw, msg):
 
 
 def test_edit_contacts_soft_delete(con):
+    """送り先を消しても行は残して印をつける（通知の記録とつながっているため）。"""
     cs = students.contacts(con, 1001)
     assert [c.label for c in cs] == ["母", "父"]
     # 母を書きかえ、父を消し、祖母を足す
@@ -54,6 +57,7 @@ def test_edit_contacts_soft_delete(con):
 
 
 def test_course_cannot_change(con):
+    """一度保存した生徒のコースは変えられない（番号と QR カードが変わるため）。"""
     with con:
         con.execute("INSERT INTO courses(course_id,name,prefix,weekday,start_time,end_time) VALUES (2,'中高生',2,4,'18:00','19:00')")
     with pytest.raises(SettingError, match="コースは変えられません"):
@@ -61,6 +65,7 @@ def test_course_cannot_change(con):
 
 
 def test_search_and_left(con):
+    """生徒一覧の絞りこみ（在籍中・休会・退会した）。"""
     students.save(con, 1001, name="たろう", course_id=1, status="paused", contacts_=C)
     today = date(2027, 1, 1)
     assert [r["name"] for r in students.search(con, state="paused", today=today)] == ["たろう"]
@@ -74,6 +79,7 @@ def test_search_and_left(con):
 
 
 def test_send_test(con):
+    """生徒の画面から送り先へテストメールを送れる。"""
     sent = []
     assert "ファイル" in students.send_test(con, "mama@example.com", sent.append)
 

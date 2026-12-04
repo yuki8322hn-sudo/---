@@ -17,6 +17,7 @@ def good_texts(**kw):
 
 
 def test_save_texts_and_used_in_mail(con):
+    """教室名・文面を保存すると、メールの見本にも使われる。"""
     settings.save_texts(con, good_texts())
     assert db.get_setting(con, "classroom_name") == "テスト教室"
     assert settings.preview(con, "{名前}さん {教室名}") == "たろうさん テスト教室"
@@ -29,6 +30,7 @@ def test_save_texts_and_used_in_mail(con):
     ({"template_in_subject": "あ" * 61}, "60文字まで"),
 ])
 def test_save_texts_errors_keep_old(con, kw, msg):
+    """文面がおかしいときは、何も保存せず前のまま。"""
     old = settings.texts(con)
     with pytest.raises(SettingError, match=msg):
         settings.save_texts(con, good_texts(**kw))
@@ -36,6 +38,7 @@ def test_save_texts_errors_keep_old(con, kw, msg):
 
 
 def test_save_mail(con):
+    """送り元の設定：アドレスとアプリ パスワードの確かめ。パスワードを空で保存すると前のものを使う。"""
     with pytest.raises(SettingError, match="アドレスが必要"):
         settings.save_mail(con, "", "", "smtp")
     with pytest.raises(SettingError, match="アプリ パスワードが必要"):
@@ -51,6 +54,7 @@ def test_save_mail(con):
 
 
 def test_send_test_outbox(con):
+    """設定画面のテスト送信：試験モードではファイルに書く。アドレスがおかしいとことわる。"""
     sent = []
     assert "ファイル" in settings.send_test(con, "me@example.com", sent.append)
     assert sent[0]["To"] == "me@example.com"
@@ -59,6 +63,7 @@ def test_send_test_outbox(con):
 
 
 def test_change_pin(con):
+    """暗証番号の変更：正しく入れれば変わる。"""
     with pytest.raises(SettingError, match="今の暗証番号"):
         settings.change_pin(con, "1111", "1234", "1234")
     with pytest.raises(SettingError, match="2回で"):
@@ -70,6 +75,7 @@ def test_change_pin(con):
 
 
 def test_course_add_edit(con):
+    """コースを足せる・直せる。"""
     cid = settings.save_course(con, None, "中高生", 2, 4, "1、3", "18:00", "19:30")
     c = con.execute("SELECT * FROM courses WHERE course_id=?", (cid,)).fetchone()
     assert (c["weeks"], c["start_time"]) == ("1,3", "18:00")
@@ -88,6 +94,7 @@ def test_course_add_edit(con):
 
 
 def test_class_days(con):
+    """振替の日を足す・一覧に出す・消すことができる。"""
     with pytest.raises(SettingError, match="過ぎた日"):
         settings.add_class_day(con, 1, "2026/11/30", "off", today=TODAY)
     with pytest.raises(SettingError, match="日付は"):

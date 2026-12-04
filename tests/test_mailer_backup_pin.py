@@ -6,11 +6,13 @@ FRI = datetime(2027, 1, 1, 17, 2, 0)
 
 
 def test_render():
+    """メールの文面の {名前}・{日付}・{時刻}・{教室名} が正しく差しこまれる（曜日つき）。"""
     s = mailer.render("{名前}さんが {日付} {時刻} に {教室名}", name="たろう", recorded_at="2027-01-01 17:02:00", classroom="教室")
     assert s == "たろうさんが 1月1日（金） 17:02 に 教室"
 
 
 def test_outbox_sends_all(con, tmp_path):
+    """試験モード：入室で送り先2人分のメールがファイルにでき、2回目は送らない。"""
     reception.scan(con, "1001", FRI)
     assert mailer.send_pending(con) == {"sent": 2, "failed": 0}
     files = list((tmp_path / "outbox").glob("*.eml"))
@@ -20,6 +22,7 @@ def test_outbox_sends_all(con, tmp_path):
 
 
 def test_retry_stops_after_three(con):
+    """送れないメールは3回まで送り直し、それ以上は送らない（失敗のまま残す）。"""
     reception.scan(con, "1001", FRI)
 
     def broken(msg):
@@ -32,6 +35,7 @@ def test_retry_stops_after_three(con):
 
 
 def test_retry_then_success(con):
+    """1回失敗しても、次に送れたら「済」になる。"""
     reception.scan(con, "1001", FRI)
     sent = []
     calls = {"n": 0}
@@ -49,6 +53,7 @@ def test_retry_then_success(con):
 
 
 def test_backup_keeps_seven_days(con):
+    """バックアップは日付つきで7日分だけ残し、古いものは消す。"""
     for d in range(1, 11):
         backup.take(con, datetime(2027, 1, d, 16, 50))
     backup.take(con, datetime(2027, 1, 10, 17, 30))  # 同じ日の2回目（手動）
@@ -58,6 +63,7 @@ def test_backup_keeps_seven_days(con):
 
 
 def test_pin(con):
+    """暗証番号：はじめは 0000。変えられる。隠しコマンドで 0000 に戻せる。"""
     assert pin.check(con, "0000")
     pin.set_pin(con, "1234")
     assert pin.check(con, "1234") and not pin.check(con, "0000")

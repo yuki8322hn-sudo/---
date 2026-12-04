@@ -16,6 +16,7 @@ dev = [
     "flet-cli==1.0.5",
     "flet-desktop==1.0.5",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
     "pytest-playwright>=0.10.0",
 ]
 

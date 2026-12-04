@@ -16,6 +16,7 @@ def decode_qr(img):
 
 
 def test_card_png(con):
+    """カード1枚を PNG の絵にできる（大きさ・印刷用の解像度）。"""
     p = cards.save_png(con, 1001)
     img = Image.open(p)
     assert img.size == (cards.CARD_W, cards.CARD_H)  # 91×55mm @300dpi
@@ -25,6 +26,7 @@ def test_card_png(con):
 
 
 def test_qr_contains_only_number():
+    """カードの QR の中身は生徒番号だけ（名前などは入れない）。"""
     q = cards.qr_image("1001", 300)
     assert q.size == (300, 300)
     got = decode_qr(q)
@@ -32,6 +34,7 @@ def test_qr_contains_only_number():
 
 
 def test_pdf_pages(con):
+    """たくさんの生徒のカードを A4 に10枚ずつ並べて、ページに分けられる。"""
     with con:
         for i in range(2, 13):  # 1001 と合わせて 12人 → 2ページ
             con.execute("INSERT INTO students(student_id,name,course_id) VALUES (?,?,1)", (1000 + i + 10, f"子{i}"))
@@ -43,4 +46,5 @@ def test_pdf_pages(con):
 
 
 def test_font_found_on_this_mac():
+    """この Mac で日本語のフォントが見つかる（カードの名前が文字化けしない）。"""
     assert cards.font_path() is not None

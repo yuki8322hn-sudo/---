@@ -136,6 +136,14 @@ def main(page: ft.Page):
 
     # ---------- 画面の切りかえ ----------
     def go(name, **kw):
+        # カメラに頼みごと（写真をとる・準備する）をしている最中に受付の画面を消すと、
+        # 返事が「もう無いカメラ」に届いて Flet の受け取りが止まり、どのボタンも効かなくなる（12/04 画面テストで見つけた）
+        # → 返事が来るまで画面の切りかえを待つ。返事が来たら cam() が切りかえる。
+        if state.get("cam_busy"):
+            state["token"] += 1  # カメラの読み取りを止める
+            state["after_cam"] = (name, kw)
+            return
+        state["after_cam"] = None
         state["screen"] = name
         state["last_touch"] = time.time()
         state["token"] += 1
@@ -220,6 +228,21 @@ def main(page: ft.Page):
 
         camera = fc.Camera(width=400, height=300, on_stream_image=on_frame) if camera_ok() else None
 
+        async def cam(awaitable):
+            """カメラへの頼みごと。最中は画面の切りかえを待たせる（go の説明）。
+            受付の画面がもう切りかわっていたら、頼まない（消えたカメラに頼むと同じく止まる）。"""
+            if state["token"] != token:
+                awaitable.close()
+                raise RuntimeError("受付の画面はもう閉じた")
+            state["cam_busy"] = state.get("cam_busy", 0) + 1
+            try:
+                return await awaitable
+            finally:
+                state["cam_busy"] -= 1
+                if not state["cam_busy"] and state.get("after_cam"):
+                    name, kw = state["after_cam"]
+                    go(name, **kw)
+
         async def camera_loop():
             await asyncio.sleep(0.3)  # 画面に出てから動かす
             if state["token"] != token:
@@ -227,15 +250,15 @@ def main(page: ft.Page):
             cam_msg.value = "カメラを じゅんびしています…"
             page.update()
             try:
-                cams = await camera.get_available_cameras()
+                cams = await cam(camera.get_available_cameras())
                 if not cams:
                     raise RuntimeError("カメラがありません")
                 # 受付のタブレットは子どもの方を向いている → 前のカメラを先に使う
                 front = [c for c in cams if c.lens_direction == fc.CameraLensDirection.FRONT]
-                await camera.initialize((front or cams)[0], fc.ResolutionPreset.MEDIUM, enable_audio=False)
-                streaming = await camera.supports_image_streaming()
+                await cam(camera.initialize((front or cams)[0], fc.ResolutionPreset.MEDIUM, enable_audio=False))
+                streaming = await cam(camera.supports_image_streaming())
                 if streaming:
-                    await camera.start_image_stream()
+                    await cam(camera.start_image_stream())
             except Exception as ex:
                 print("カメラのエラー:", ex)
                 if state["token"] == token:
@@ -251,11 +274,13 @@ def main(page: ft.Page):
             # ブラウザ版：絵を流せないので、SCAN_EVERY 秒ごとに1枚とって読む
             while state["token"] == token:
                 try:
-                    data = await camera.take_picture()
+                    data = await cam(camera.take_picture())
                     no = await asyncio.to_thread(qr.decode, data)
                     if no and state["token"] == token:
                         read_qr_text(no)
                 except Exception as ex:
+                    if state["token"] != token:
+                        break
                     print("カメラで とれませんでした:", ex)
                     await asyncio.sleep(1)
                 await asyncio.sleep(SCAN_EVERY)

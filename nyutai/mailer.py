@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import re
 import smtplib
 import sqlite3
 import ssl
@@ -34,10 +35,8 @@ def render(template: str, *, name: str, recorded_at: str, classroom: str) -> str
         "時刻": dt.strftime("%H:%M"),
         "教室名": classroom,
     }
-    out = template
-    for k, v in values.items():
-        out = out.replace("{" + k + "}", v)
-    return out
+    # 1回で置きかえる（名前に「{日付}」などが入っていても、もう一度置きかえない。12/04 単体テストで見つけた）
+    return re.sub(r"\{(名前|日付|時刻|教室名)\}", lambda m: values[m[1]], template)
 
 
 def build_message(con: sqlite3.Connection, row: sqlite3.Row) -> EmailMessage:

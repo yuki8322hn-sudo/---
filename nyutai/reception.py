@@ -26,7 +26,8 @@ class ScanResult:
 
 def _parse_card(text: str) -> int | None:
     text = (text or "").strip()
-    return int(text) if text.isdigit() and len(text) <= 6 else None
+    # isdigit() だと「²」のような上つきの数字も通って int() で止まる → isdecimal() にする（12/04 単体テストで見つけた）
+    return int(text) if text.isdecimal() and len(text) <= 6 else None
 
 
 def class_time_today(con: sqlite3.Connection, course_id: int, day: date) -> tuple[str, str] | None:
