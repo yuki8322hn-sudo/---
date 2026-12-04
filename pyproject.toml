@@ -1,0 +1,37 @@
+[project]
+name = "nyutaishitsu"
+version = "0.1.0"
+description = "入退室通知システム"
+requires-python = ">=3.12"
+dependencies = [
+    "flet==1.0.5",
+    "flet-camera==1.0.5",
+    "opencv-python>=4.10",
+    "pillow>=13.0.0",
+    "qrcode>=8.2",
+]
+
+[dependency-groups]
+dev = [
+    "flet-cli==1.0.5",
+    "flet-desktop==1.0.5",
+    "pytest>=9.2.0",
+    "pytest-playwright>=0.10.0",
+]
+
+[tool.flet]
+org = "jp.kowanko"
+product = "入退室通知"
+company = "kowanko"
+# カメラで QR を読む（2026-12-03）。iPad の「カメラを使います」の文は下の ios.info で日本語にする
+permissions = ["camera"]
+
+[tool.flet.ios.info]
+NSCameraUsageDescription = "QRカードを読んで、入室・退室を記録するためにカメラを使います。"
+
+[tool.flet.app]
+path = "."
+
+[tool.pytest.ini_options]
+# `uv run pytest` はいつもの処理のテスト（tests/）だけ。画面のテストは `uv run pytest tests_e2e`
+testpaths = ["tests"]

@@ -1,0 +1,18 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+
+# 2026-12-04 GitHub で共有する前に追加：生徒の名前・メールのパスワードが入ったデータは出さない
+.flet/
+*.sqlite3
+*.log
+.DS_Store
+.pytest_cache/
