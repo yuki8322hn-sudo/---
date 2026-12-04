@@ -56,7 +56,7 @@ PINK = "#E64980"
 SCAN_EVERY = 0.4   # カメラの絵を何秒ごとに読むか
 SAME_CARD_WAIT = 8  # 受付にもどってすぐ、同じカードをまた読んでしまわないように待つ秒数
 # iPad でカードが読めないときの調べ用（2026-12-04）：3秒に1枚、カメラの絵と読んだ結果を data/debug に残す
-DEBUG_CAMERA = True
+DEBUG_CAMERA = False  # 調べ終わり（12/04 カードも読めた）。教室の様子が写るので、ふだんはオフ
 _debug = {"at": 0.0, "n": 0}
 
 
@@ -80,6 +80,9 @@ def today_text(now=None):
 
 
 def main(page: ft.Page):
+    if not DEBUG_CAMERA:  # 調べ用に残したカメラの絵は消しておく
+        import shutil
+        shutil.rmtree(db.data_dir() / "debug", ignore_errors=True)
     page.title = "入退室通知"
     page.theme_mode = ft.ThemeMode.LIGHT
     page.padding = 0
