@@ -63,7 +63,7 @@ def test_backup_keeps_seven_days(con):
 
 
 def test_pin(con):
-    """暗証番号：はじめは 0000。変えられる。隠しコマンドで 0000 に戻せる。"""
+    """暗証番号：はじめは 0000。変えられる。もどし番号を使ったときの処理（pin.reset）で 0000 に戻せる。"""
     assert pin.check(con, "0000")
     pin.set_pin(con, "1234")
     assert pin.check(con, "1234") and not pin.check(con, "0000")
