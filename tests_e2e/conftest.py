@@ -140,8 +140,16 @@ class App:
     def fill(self, label, value):
         """入力欄（欄の名前で探す）に文字を入れる。"""
         box = self.page.get_by_label(label, exact=True)
-        box.click()
-        box.fill(value)
+        # 画面が切りかわった直後は、入れた文字が消えることがある（12/11 の通しで2回あった）
+        # → 入ったかを確かめて、入っていなければ3回までやり直す
+        for _ in range(3):
+            box.click()
+            box.fill(value)
+            self.page.wait_for_timeout(200)
+            if box.input_value() == value:
+                return
+            self.page.wait_for_timeout(500)
+        expect(box).to_have_value(value)
 
     def scan(self, no):
         """受付でカードを読む（QR 読み取り機は「番号＋Enter」を打つので同じことをする）。"""
